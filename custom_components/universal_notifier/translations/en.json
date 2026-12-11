@@ -60,7 +60,8 @@
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (TTS)",
           "alt_services": "Alt Services (JSON dict, optional)",
-          "default_media_player": "Default Media Player (optional — fallback for voice channels)"
+          "default_media_player": "Default Media Player (optional — fallback for voice channels)",
+          "mute_entity": "Mute entity (optional — when not 'off', this channel never speaks, even with priority or explicit volume; queued messages are discarded)"
         }
       }
     },
@@ -159,7 +160,8 @@
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (applies TTS, DND and volume logic)",
           "alt_services": "Alt Services (JSON dict, optional — for Telegram photo/video etc.)",
-          "default_media_player": "Default Media Player (optional — fallback for voice channels)"
+          "default_media_player": "Default Media Player (optional — fallback for voice channels)",
+          "mute_entity": "Mute entity (optional — when not 'off', this channel never speaks, even with priority or explicit volume; queued messages are discarded)"
         }
       },
       "edit_channel": {
@@ -177,7 +179,8 @@
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (applies TTS, DND and volume logic)",
           "alt_services": "Alt Services (JSON dict, optional)",
-          "default_media_player": "Default Media Player (optional)"
+          "default_media_player": "Default Media Player (optional)",
+          "mute_entity": "Mute entity (optional — when not 'off', this channel never speaks, even with priority or explicit volume; queued messages are discarded)"
         }
       },
       "remove_channel": {

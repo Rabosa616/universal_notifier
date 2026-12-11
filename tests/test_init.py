@@ -11,6 +11,7 @@ from custom_components.universal_notifier.const import (
     CONF_BOLD_PREFIX, CONF_CHANNELS, CONF_CHAT_ID, CONF_DATA,
     CONF_DEFAULT_MEDIA_PLAYER, CONF_DND, CONF_GREETINGS,
     CONF_IGNORE_TITLE_VOICE, CONF_INCLUDE_TIME, CONF_IS_VOICE, CONF_MESSAGE,
+    CONF_MUTE_ENTITY,
     CONF_OVERRIDE_GREETINGS, CONF_PERSON_ENTITIES, CONF_PRIORITY,
     CONF_PRIORITY_VOLUME, CONF_SERVICE, CONF_SKIP_GREETING, CONF_TARGET,
     CONF_TARGET_DATA, CONF_TARGETS, CONF_TIME_SLOTS, CONF_TITLE, CONF_TYPE,
@@ -502,3 +503,425 @@ class TestNotificationMode:
         notify_calls = [c for c in service_calls if c["domain"] == "notify"]
         assert len(tts_calls) == 0
         assert len(notify_calls) >= 1
+
+
+# ============================================================================
+# Mute entity (per-channel absolute block)
+# ============================================================================
+
+MUTE_ENTITY = "switch.voice_mute"
+
+
+@pytest.fixture
+def mute_channels(hass, setup_integration):
+    """Attach the mute entity to the voice channel and to a speaker channel."""
+    conf = hass.data[DOMAIN][setup_integration.entry_id]["conf"]
+    channels = conf[CONF_CHANNELS]
+    channels["test_voice"][CONF_MUTE_ENTITY] = MUTE_ENTITY
+    channels["test_speaker"] = {
+        CONF_SERVICE: "notify.send_message",
+        CONF_TARGET: "notify.echo_speak",
+        CONF_IS_VOICE: False,
+        CONF_DEFAULT_MEDIA_PLAYER: "",
+        CONF_MUTE_ENTITY: MUTE_ENTITY,
+    }
+    yield channels
+    channels["test_voice"].pop(CONF_MUTE_ENTITY, None)
+    channels.pop("test_speaker", None)
+
+
+def _voice_service_calls(service_calls):
+    return [c for c in service_calls if c["domain"] == "tts"]
+
+
+def _speaker_calls(service_calls):
+    return [
+        c for c in service_calls
+        if c["domain"] == "notify" and c["service"] == "send_message"
+    ]
+
+
+class TestMuteEntity:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_sent_when_mute_off(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+        await _call_send(message="Hola", targets=["test_voice", "test_speaker"])
+        assert len(_voice_service_calls(service_calls)) == 1
+        assert len(_speaker_calls(service_calls)) == 1
+
+    @pytest.mark.parametrize("state", ["on", "unknown", "unavailable", None])
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_blocked_unless_mute_off(
+        self, hass, _call_send, service_calls, mute_channels, state
+    ):
+        if state is not None:
+            hass.states.async_set(MUTE_ENTITY, state)
+        await _call_send(message="Hola", targets=["test_voice", "test_speaker"])
+        assert _voice_service_calls(service_calls) == []
+        assert _speaker_calls(service_calls) == []
+        assert [c for c in service_calls if c["domain"] == "media_player"] == []
+
+    @freeze_time("2026-06-17 02:00:00")  # inside DND
+    async def test_priority_and_volume_do_not_override_mute(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(
+            message="Urgent",
+            targets=["test_voice", "test_speaker"],
+            priority=True,
+            data={"volume": 0.8},
+        )
+        assert _voice_service_calls(service_calls) == []
+        assert _speaker_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mixed_call_sends_text_and_updates_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        last_msg_entity_id = "text.universal_notifier_last_message_sent"
+        hass._mock_ent_reg.async_get_entity_id = MagicMock(
+            side_effect=lambda domain, platform, uid: (
+                last_msg_entity_id
+                if uid == f"{DOMAIN}_test_entry_id_{ENTITY_LAST_MESSAGE}"
+                else None
+            )
+        )
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(message="Mixt", targets=["test_voice", "test_text"])
+        assert _voice_service_calls(service_calls) == []
+        notify_calls = [c for c in service_calls if c["domain"] == "notify"]
+        assert len(notify_calls) == 1
+        assert "Mixt" in notify_calls[0]["data"]["message"]
+        text_calls = [c for c in service_calls if c["domain"] == "text"]
+        assert len(text_calls) == 1
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_only_blocked_does_not_update_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        last_msg_entity_id = "text.universal_notifier_last_message_sent"
+        hass._mock_ent_reg.async_get_entity_id = MagicMock(
+            side_effect=lambda domain, platform, uid: (
+                last_msg_entity_id
+                if uid == f"{DOMAIN}_test_entry_id_{ENTITY_LAST_MESSAGE}"
+                else None
+            )
+        )
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(message="Només veu", targets=["test_voice", "test_speaker"])
+        assert [c for c in service_calls if c["domain"] == "text"] == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mute_does_not_log_message_text(
+        self, hass, _call_send, mute_channels, caplog
+    ):
+        hass.states.async_set(MUTE_ENTITY, "on")
+        with caplog.at_level("DEBUG", logger="custom_components.universal_notifier"):
+            await _call_send(message="secret-text-xyz", targets=["test_voice"])
+        assert "test_voice" in caplog.text
+        assert "secret-text-xyz" not in caplog.text
+
+    async def test_queued_message_discarded_if_mute_toggled(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        """A mute on→off cycle while queued must invalidate the message."""
+        from datetime import datetime, timedelta, timezone
+
+        queued_at = datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        hass.states.get(MUTE_ENTITY).last_changed = queued_at + timedelta(seconds=1)
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": ["media_player.living_room"],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": queued_at,
+            })
+            await voice_queue.join()
+        assert service_calls == []
+
+    async def test_queued_message_discarded_if_mute_on_at_dequeue(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        from datetime import datetime, timezone
+
+        hass.states.async_set(MUTE_ENTITY, "on")
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": ["media_player.living_room"],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc),
+            })
+            await voice_queue.join()
+        assert service_calls == []
+
+    async def test_queued_message_played_if_mute_unchanged(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        from datetime import datetime, timedelta, timezone
+
+        queued_at = datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        hass.states.get(MUTE_ENTITY).last_changed = queued_at - timedelta(hours=1)
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": [],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": queued_at,
+            })
+            await voice_queue.join()
+        assert len(_voice_service_calls(service_calls)) == 1
+
+
+# ============================================================================
+# Mute re-check at the delivery point (review #101)
+# ============================================================================
+
+LAST_MSG_ENTITY = "text.universal_notifier_last_message_sent"
+
+
+def _enable_last_message(hass):
+    hass._mock_ent_reg.async_get_entity_id = MagicMock(
+        side_effect=lambda domain, platform, uid: (
+            LAST_MSG_ENTITY
+            if uid == f"{DOMAIN}_test_entry_id_{ENTITY_LAST_MESSAGE}"
+            else None
+        )
+    )
+
+
+def _mute_on_when_called(hass, domain, service):
+    """Register a handler that turns the mute on when (domain, service) runs."""
+    async def _handler(call):
+        hass.states.async_set(MUTE_ENTITY, "on")
+
+    hass.services.async_register(domain, service, _handler)
+
+
+def _text_calls(service_calls):
+    return [c for c in service_calls if c["domain"] == "text"]
+
+
+class TestMuteAtDeliveryPoint:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_worker_rechecks_mute_after_volume_set(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        """Mute turned on while the worker sets the volume: no voice."""
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "media_player", "volume_set")
+        await _call_send(message="Hola", targets=["test_voice"])
+        assert _voice_service_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mute_on_during_preparation_blocks_direct_delivery(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        """Mute turned on after the initial filter (during preparation)."""
+        hass.states.async_set(MUTE_ENTITY, "off")
+
+        def _flip(*args, **kwargs):
+            hass.states.async_set(MUTE_ENTITY, "on")
+            return False
+
+        with patch(
+            "custom_components.universal_notifier.is_mobile_app_target",
+            side_effect=_flip,
+        ):
+            await _call_send(message="Hola", targets=["test_speaker"])
+        assert _speaker_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mute_cycle_during_preparation_blocks_direct_delivery(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        """on→off cycle after the initial filter still invalidates the message."""
+        from datetime import datetime, timezone
+
+        hass.states.async_set(MUTE_ENTITY, "off")
+
+        def _cycle(*args, **kwargs):
+            hass.states.async_set(MUTE_ENTITY, "off")
+            hass.states.get(MUTE_ENTITY).last_changed = datetime(
+                2999, 1, 1, tzinfo=timezone.utc
+            )
+            return False
+
+        with patch(
+            "custom_components.universal_notifier.is_mobile_app_target",
+            side_effect=_cycle,
+        ):
+            await _call_send(message="Hola", targets=["test_speaker"])
+        assert _speaker_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mute_on_before_direct_execution_blocks_speaker(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        """An earlier direct call turns the mute on before the speaker runs."""
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "notify", "mobile_app")
+        await _call_send(message="Hola", targets=["test_text", "test_speaker"])
+        assert _speaker_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_unprotected_channels_unaffected_by_late_mute(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "media_player", "volume_set")
+        await _call_send(message="Hola", targets=["test_voice", "test_telegram"])
+        assert _voice_service_calls(service_calls) == []
+        tg = [c for c in service_calls if c["domain"] == "telegram_bot"]
+        assert len(tg) == 1
+
+
+class TestMuteLastMessage:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_late_discard_voice_only_does_not_update_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        _enable_last_message(hass)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "media_player", "volume_set")
+        await _call_send(message="Només veu", targets=["test_voice"])
+        assert _voice_service_calls(service_calls) == []
+        assert _text_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_late_discard_mixed_updates_last_message_once(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        _enable_last_message(hass)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "media_player", "volume_set")
+        await _call_send(message="Mixt", targets=["test_voice", "test_text"])
+        assert _voice_service_calls(service_calls) == []
+        notify_calls = [c for c in service_calls if c["domain"] == "notify"]
+        assert len(notify_calls) == 1
+        text_calls = _text_calls(service_calls)
+        assert len(text_calls) == 1
+        assert text_calls[0]["data"]["value"] == "Mixt"
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_only_delivered_updates_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        _enable_last_message(hass)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        await _call_send(message="Veu", targets=["test_voice"])
+        assert len(_voice_service_calls(service_calls)) == 1
+        text_calls = _text_calls(service_calls)
+        assert len(text_calls) == 1
+        assert text_calls[0]["data"]["value"] == "Veu"
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_and_text_delivered_updates_last_message_once(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        _enable_last_message(hass)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        await _call_send(message="Tot", targets=["test_voice", "test_text"])
+        assert len(_voice_service_calls(service_calls)) == 1
+        assert len(_text_calls(service_calls)) == 1
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_late_direct_discard_only_does_not_update_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        _enable_last_message(hass)
+        hass.states.async_set(MUTE_ENTITY, "off")
+
+        def _flip(*args, **kwargs):
+            hass.states.async_set(MUTE_ENTITY, "on")
+            return False
+
+        with patch(
+            "custom_components.universal_notifier.is_mobile_app_target",
+            side_effect=_flip,
+        ):
+            await _call_send(message="Hola", targets=["test_speaker"])
+        assert _speaker_calls(service_calls) == []
+        assert _text_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_unprotected_call_keeps_last_message_behaviour(
+        self, hass, _call_send, service_calls
+    ):
+        """No mute entity configured: Last Message is written as before."""
+        _enable_last_message(hass)
+        await _call_send(message="Normal", targets=["test_text"])
+        assert len(_text_calls(service_calls)) == 1
+
+
+class TestMuteLogPrivacy:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_late_worker_discard_never_logs_text(
+        self, hass, _call_send, service_calls, mute_channels, caplog
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+        _mute_on_when_called(hass, "media_player", "volume_set")
+        with caplog.at_level("DEBUG", logger="custom_components.universal_notifier"):
+            await _call_send(
+                message="secret-text-xyz",
+                targets=["test_voice"],
+                target_data={"test_voice": {"message": "secret-override-abc"}},
+            )
+        assert _voice_service_calls(service_calls) == []
+        assert "test_voice" in caplog.text
+        assert "secret-text-xyz" not in caplog.text
+        assert "secret-override-abc" not in caplog.text
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_late_direct_discard_never_logs_text(
+        self, hass, _call_send, service_calls, mute_channels, caplog
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+
+        def _flip(*args, **kwargs):
+            hass.states.async_set(MUTE_ENTITY, "on")
+            return False
+
+        with (
+            caplog.at_level("DEBUG", logger="custom_components.universal_notifier"),
+            patch(
+                "custom_components.universal_notifier.is_mobile_app_target",
+                side_effect=_flip,
+            ),
+        ):
+            await _call_send(message="secret-text-xyz", targets=["test_speaker"])
+        assert _speaker_calls(service_calls) == []
+        assert "test_speaker" in caplog.text
+        assert "secret-text-xyz" not in caplog.text
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_unprotected_channel_still_logs_debug_payload(
+        self, hass, _call_send, mute_channels, caplog
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+        with caplog.at_level("DEBUG", logger="custom_components.universal_notifier"):
+            await _call_send(message="visible-text", targets=["test_text"])
+        assert "visible-text" in caplog.text

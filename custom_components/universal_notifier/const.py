@@ -36,6 +36,7 @@ CONF_ENTITY_ID = "entity_id"
 CONF_IS_VOICE = "is_voice"
 CONF_ALT_SERVICES = "alt_services"
 CONF_DEFAULT_MEDIA_PLAYER = "default_media_player"
+CONF_MUTE_ENTITY = "mute_entity"
 CONF_TYPE = "type"
 
 # --- Piattaforme HA ---

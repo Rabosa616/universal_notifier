@@ -60,7 +60,8 @@
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (TTS)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale)",
-          "default_media_player": "Media Player predefinito (opzionale — fallback per canali vocali)"
+          "default_media_player": "Media Player predefinito (opzionale — fallback per canali vocali)",
+          "mute_entity": "Entità di silenzio (opzionale — se non è 'off', questo canale non parla mai, nemmeno con priorità o volume esplicito; i messaggi in coda vengono scartati)"
         }
       }
     },
@@ -159,7 +160,8 @@
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (applica logica TTS, Non Disturbare e volume)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale — per foto/video Telegram ecc.)",
-          "default_media_player": "Media Player predefinito (opzionale — fallback per canali vocali)"
+          "default_media_player": "Media Player predefinito (opzionale — fallback per canali vocali)",
+          "mute_entity": "Entità di silenzio (opzionale — se non è 'off', questo canale non parla mai, nemmeno con priorità o volume esplicito; i messaggi in coda vengono scartati)"
         }
       },
       "edit_channel": {
@@ -177,7 +179,8 @@
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (applica logica TTS, Non Disturbare e volume)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale)",
-          "default_media_player": "Media Player predefinito (opzionale)"
+          "default_media_player": "Media Player predefinito (opzionale)",
+          "mute_entity": "Entità di silenzio (opzionale — se non è 'off', questo canale non parla mai, nemmeno con priorità o volume esplicito; i messaggi in coda vengono scartati)"
         }
       },
       "remove_channel": {
