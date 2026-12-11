@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+from datetime import datetime
 
 # import re
 # import math
@@ -31,6 +32,7 @@ from .const import (  # Config keys; Service keys (Inputs); Inner Channel keys; 
     CONF_INCLUDE_TIME,
     CONF_IS_VOICE,
     CONF_MESSAGE,
+    CONF_MUTE_ENTITY,
     CONF_OVERRIDE_GREETINGS,
     CONF_PERSON_ENTITIES,
     CONF_PRIORITY,
@@ -156,6 +158,44 @@ async def _apply_resume(hass: HomeAssistant, entity_id: str, target_volume: floa
 
 
 # ==============================================================================
+# BLOCCO MUTE (per canale)
+# ==============================================================================
+
+
+def _get_mute_block_reason(hass: HomeAssistant, mute_entity: str | None) -> str | None:
+    """Ritorna il motivo del blocco o None se il canale può parlare.
+
+    Fail-closed: il canale è permesso SOLO se l'entità di mute è esplicitamente
+    'off'. 'on', 'unknown', 'unavailable' o entità assente bloccano. Nessuna
+    priorità né volume esplicito può scavalcare questo blocco.
+    """
+    if not mute_entity:
+        return None
+    state = hass.states.get(mute_entity)
+    if state is None:
+        return "mute_entity_missing"
+    if state.state != "off":
+        return f"mute_entity_{state.state}"
+    return None
+
+
+def _mute_changed_since(hass: HomeAssistant, mute_entity: str, since) -> bool:
+    """True se lo stato dell'entità di mute è cambiato dopo 'since'.
+
+    Un messaggio è accodato solo con mute 'off': qualsiasi cambio di stato
+    successivo implica che il mute è stato attivato nel frattempo (anche se
+    ora è di nuovo 'off'), quindi il messaggio va invalidato.
+    """
+    state = hass.states.get(mute_entity)
+    if state is None:
+        return True
+    last_changed = getattr(state, "last_changed", None)
+    if not isinstance(last_changed, datetime) or not isinstance(since, datetime):
+        return False
+    return last_changed > since
+
+
+# ==============================================================================
 # SERVICE SCHEMA
 # ==============================================================================
 
@@ -233,35 +273,54 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 players = task["physical_players"]
                 target_vol = task["target_volume"]
-                # 1. SNAPSHOT (Solo all'inizio della catena)
-                for eid in players:
-                    await _get_player_snapshot(hass, eid)
-                # 2. IMPOSTA VOLUME TARGET
-                if players and target_vol is not None:
-                    await hass.services.async_call(
-                        "media_player",
-                        "volume_set",
-                        {"entity_id": players, "volume_level": target_vol},
+                # 0. RICONTROLLO MUTE (subito prima della riproduzione)
+                mute_entity = task.get("mute_entity")
+                block_reason = None
+                if mute_entity:
+                    block_reason = _get_mute_block_reason(hass, mute_entity)
+                    if block_reason is None and _mute_changed_since(
+                        hass, mute_entity, task.get("queued_at")
+                    ):
+                        block_reason = "mute_toggled_while_queued"
+                if block_reason:
+                    # Solo metadati: mai il testo del messaggio
+                    _LOGGER.info(
+                        "UniNotifier: messaggio vocale per '%s' scartato (%s)",
+                        task.get("alias"),
+                        block_reason,
                     )
-                # 3. ESECUZIONE NOTIFICA
-                _LOGGER.debug(
-                    f"UniNotifier: Elaborazione messaggio vocale: {task['text_content'][:35]}..."
-                )
-                _LOGGER.debug(
-                    f"UniNotifier: {task['physical_players']} {task['target_volume']} {task['service']} {task['payload']} "
-                )
-                await hass.services.async_call(
-                    task["domain"], task["service"], task["payload"]
-                )
-                # 4. ATTESA FINE MESSAGGIO
-                tts_buffer = hass.data[DOMAIN][entry.entry_id].get("tts_buffer", 2.5)
-                wait_time = estimate_tts_duration(
-                    task["text_content"], buffer=tts_buffer
-                )
-                _LOGGER.debug(
-                    f"UniNotifier: Attesa di {wait_time:.2f}s per fine messaggio."
-                )
-                await asyncio.sleep(wait_time)
+                else:
+                    # 1. SNAPSHOT (Solo all'inizio della catena)
+                    for eid in players:
+                        await _get_player_snapshot(hass, eid)
+                    # 2. IMPOSTA VOLUME TARGET
+                    if players and target_vol is not None:
+                        await hass.services.async_call(
+                            "media_player",
+                            "volume_set",
+                            {"entity_id": players, "volume_level": target_vol},
+                        )
+                    # 3. ESECUZIONE NOTIFICA
+                    _LOGGER.debug(
+                        f"UniNotifier: Elaborazione messaggio vocale: {task['text_content'][:35]}..."
+                    )
+                    _LOGGER.debug(
+                        f"UniNotifier: {task['physical_players']} {task['target_volume']} {task['service']} {task['payload']} "
+                    )
+                    await hass.services.async_call(
+                        task["domain"], task["service"], task["payload"]
+                    )
+                    # 4. ATTESA FINE MESSAGGIO
+                    tts_buffer = hass.data[DOMAIN][entry.entry_id].get(
+                        "tts_buffer", 2.5
+                    )
+                    wait_time = estimate_tts_duration(
+                        task["text_content"], buffer=tts_buffer
+                    )
+                    _LOGGER.debug(
+                        f"UniNotifier: Attesa di {wait_time:.2f}s per fine messaggio."
+                    )
+                    await asyncio.sleep(wait_time)
                 # 5. CONTROLLO CODA PER RESUME
                 if voice_queue.empty():
                     _LOGGER.debug(
@@ -361,6 +420,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             targets = [targets]
 
         tasks = []
+        dispatched_any = False
+        mute_blocked_any = False
 
         # ======================================================================
         # 4. CICLO SUI CANALI
@@ -371,6 +432,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 continue
             channel_conf = channels_config[target_alias]
             _LOGGER.debug(f"UniNotifier: START, Channel Configuration {channel_conf}")
+
+            ####################################################################
+            # 0. Blocco Mute del canale (assoluto: ignora priorità e volume)
+            channel_mute_entity = (channel_conf.get(CONF_MUTE_ENTITY) or "").strip()
+            mute_reason = _get_mute_block_reason(hass, channel_mute_entity)
+            if mute_reason:
+                mute_blocked_any = True
+                # Solo metadati: mai il testo del messaggio
+                _LOGGER.info(
+                    "UniNotifier: canale '%s' scartato (%s)",
+                    target_alias,
+                    mute_reason,
+                )
+                continue
 
             ####################################################################
             # A. Preparazione Dati Specifici
@@ -675,6 +750,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             f"UniNotifier: Sezione J, Telegram to chat_id={chat_id} payload {p}"
                         )
                         tasks.append(hass.services.async_call(srv_domain, srv_name, p))
+                        dispatched_any = True
             elif is_voice_channel:
                 default_mp = channel_conf.get(CONF_DEFAULT_MEDIA_PLAYER, "")
                 if srv_domain == "tts":
@@ -721,8 +797,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "text_content": text_content_for_duration,
                     "physical_players": physical_players,
                     "target_volume": target_volume,
+                    "alias": target_alias,
+                    "mute_entity": channel_mute_entity,
+                    "queued_at": dt_util.utcnow(),
                 }
                 voice_queue.put_nowait(queue_item)
+                dispatched_any = True
                 _LOGGER.debug(
                     f"UniNotifier: Sezione J, Messaggio per {target_alias} accodato."
                 )
@@ -739,6 +819,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         srv_domain, srv_name, service_payload, **call_kwargs
                     )
                 )
+                dispatched_any = True
             else:
                 _LOGGER.debug(
                     f"UniNotifier: Sezione J, Final payload {service_payload} - Service data {srv_domain}/{srv_name}"
@@ -746,10 +827,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 tasks.append(
                     hass.services.async_call(srv_domain, srv_name, service_payload)
                 )
+                dispatched_any = True
         if tasks:
             await asyncio.gather(*tasks)
 
         # K. Last Message Sent — write raw message to text entity
+        # Se tutti i canali richiesti sono stati scartati dal mute, non c'è
+        # nessun messaggio inviato: non aggiornare l'entità.
+        if mute_blocked_any and not dispatched_any:
+            return
         last_msg_uid = f"{DOMAIN}_{entry.entry_id}_{ENTITY_LAST_MESSAGE}"
         last_msg_entry = ent_reg.async_get_entity_id("text", DOMAIN, last_msg_uid)
         last_msg_eid = last_msg_entry

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-11
+
+### Added
+- **Per-channel mute entity**: Every channel now has an optional `mute_entity` (Settings → Integrations → Universal Notifier → Configure → Channels). It is an absolute block: the channel is delivered only while the entity is explicitly `off`. `on`, `unknown`, `unavailable` or a missing entity block it, and neither `priority` nor an explicit `volume` can override it. It applies regardless of how the channel is classified (`is_voice` or a plain `notify.send_message` speaker such as Alexa `*_speak`). Blocked messages are discarded, never postponed or replayed. Queued voice messages are re-checked right before playback and are discarded if the mute entity changed state after they were queued (a quick on→off cycle still invalidates them). Only the alias and the reason are logged, never the message text. When every requested channel was blocked by mute, `Last Message Sent` is not updated. Other channels in the same call are unaffected.
+
 ### Fixed
 - **Speaker notify entities no longer get the visual prefix**: Channels using `notify.send_message` towards a non-companion-app notify entity (Alexa `*_announce` / `*_speak`, and any other integration exposing notify entities) are now formatted as plain text — no HTML markup, no `[Assistant - HH:MM:SS]` prefix and no greeting. These targets read the message out loud, so the prefix was being spoken. The formatting branch previously only distinguished Apple from Android, and an Echo (`manufacturer: Amazon`) fell through to the Android branch, which is the one that builds the prefix. The new `is_mobile_app_target()` helper keys off the entity registry platform instead of the device manufacturer.
 

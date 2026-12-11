@@ -20,7 +20,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 
-from .const import DOMAIN, CONF_PERSON_ENTITIES
+from .const import DOMAIN, CONF_MUTE_ENTITY, CONF_PERSON_ENTITIES
 
 # ---------------------------------------------------------------------------
 # Slot keys (ordine fisso)
@@ -77,6 +77,9 @@ _BOOL          = BooleanSelector()
 _MULTILINE     = TextSelector(TextSelectorConfig(multiline=True))
 _PERSON_MULTI  = EntitySelector(EntitySelectorConfig(domain="person", multiple=True))
 _MEDIA_PLAYER  = EntitySelector(EntitySelectorConfig(domain="media_player", multiple=True))
+_MUTE_ENTITY   = EntitySelector(
+    EntitySelectorConfig(domain=["switch", "input_boolean", "binary_sensor"])
+)
 _WEEKDAY_MULTI = SelectSelector(
     SelectSelectorConfig(
         options=[
@@ -97,6 +100,14 @@ _WEEKDAY_MULTI = SelectSelector(
 def _is_valid_time(value: str) -> bool:
     """Return True if value is a valid HH:MM time string."""
     return bool(value and dt_util.parse_time(value) is not None)
+
+
+def _mute_entity_from_input(user_input: dict) -> str:
+    """Return the selected mute entity (empty string when cleared)."""
+    value = user_input.get(CONF_MUTE_ENTITY) or ""
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    return str(value).strip()
 
 
 def _greetings_to_text(greetings: dict) -> dict[str, str]:
@@ -310,6 +321,7 @@ class UniversalNotifierConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             "is_voice":     user_input.get("is_voice", False),
                             "alt_services": alt_services,
                             "default_media_player": user_input.get("default_media_player", [""])[0] if user_input.get("default_media_player") else "",
+                            "mute_entity":  _mute_entity_from_input(user_input),
                         }
                     }
                     await self.async_set_unique_id(DOMAIN)
@@ -323,6 +335,7 @@ class UniversalNotifierConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional("is_voice",     default=False): _BOOL,
             vol.Optional("alt_services", default="{}"):  _MULTILINE,
             vol.Optional("default_media_player", default=[]):  _MEDIA_PLAYER,
+            vol.Optional(CONF_MUTE_ENTITY):              _MUTE_ENTITY,
         })
         return self.async_show_form(step_id="add_first_channel", data_schema=schema, errors=errors)
 
@@ -509,6 +522,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
                         "is_voice":     user_input.get("is_voice", False),
                         "alt_services": alt_services,
                         "default_media_player": user_input.get("default_media_player", [""])[0] if user_input.get("default_media_player") else "",
+                        "mute_entity":  _mute_entity_from_input(user_input),
                     }
                     self._current_options["channels"] = channels
                     return self._save()
@@ -520,6 +534,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("is_voice",     default=False): _BOOL,
             vol.Optional("alt_services", default="{}"):  _MULTILINE,
             vol.Optional("default_media_player", default=[]):  _MEDIA_PLAYER,
+            vol.Optional(CONF_MUTE_ENTITY):              _MUTE_ENTITY,
         })
         return self.async_show_form(step_id="add_channel", data_schema=schema, errors=errors)
 
@@ -585,6 +600,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
                         "is_voice":     user_input.get("is_voice", False),
                         "alt_services": alt_services,
                         "default_media_player": user_input.get("default_media_player", [""])[0] if user_input.get("default_media_player") else "",
+                        "mute_entity":  _mute_entity_from_input(user_input),
                     }
                     self._current_options["channels"] = channels
                     self._editing_alias = None
@@ -601,6 +617,10 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("is_voice",     default=ch.get("is_voice", False)):                        _BOOL,
             vol.Optional("alt_services", default=json.dumps(ch.get("alt_services", {}), indent=2)): _MULTILINE,
             vol.Optional("default_media_player", default=default_mp_list):                          _MEDIA_PLAYER,
+            vol.Optional(
+                CONF_MUTE_ENTITY,
+                description={"suggested_value": ch.get(CONF_MUTE_ENTITY) or None},
+            ):                                                                                      _MUTE_ENTITY,
         })
         return self.async_show_form(step_id="edit_channel_form", data_schema=schema, errors=errors)
 

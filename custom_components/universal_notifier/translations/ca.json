@@ -60,7 +60,8 @@
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (TTS)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional)",
-          "default_media_player": "Media Player predeterminat (opcional — alternativa per a canals de veu)"
+          "default_media_player": "Media Player predeterminat (opcional — alternativa per a canals de veu)",
+          "mute_entity": "Entitat de silenci (opcional — si no és 'off', aquest canal no parla mai, ni amb prioritat ni amb volum explícit; els missatges en cua es descarten)"
         }
       }
     },
@@ -159,7 +160,8 @@
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (aplica lògica TTS, No Molestar i volum)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional — per a foto/vídeo de Telegram, etc.)",
-          "default_media_player": "Media Player predeterminat (opcional — alternativa per a canals de veu)"
+          "default_media_player": "Media Player predeterminat (opcional — alternativa per a canals de veu)",
+          "mute_entity": "Entitat de silenci (opcional — si no és 'off', aquest canal no parla mai, ni amb prioritat ni amb volum explícit; els missatges en cua es descarten)"
         }
       },
       "edit_channel": {
@@ -177,7 +179,8 @@
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (aplica lògica TTS, No Molestar i volum)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional)",
-          "default_media_player": "Media Player predeterminat (opcional)"
+          "default_media_player": "Media Player predeterminat (opcional)",
+          "mute_entity": "Entitat de silenci (opcional — si no és 'off', aquest canal no parla mai, ni amb prioritat ni amb volum explícit; els missatges en cua es descarten)"
         }
       },
       "remove_channel": {

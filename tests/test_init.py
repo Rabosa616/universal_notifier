@@ -11,6 +11,7 @@ from custom_components.universal_notifier.const import (
     CONF_BOLD_PREFIX, CONF_CHANNELS, CONF_CHAT_ID, CONF_DATA,
     CONF_DEFAULT_MEDIA_PLAYER, CONF_DND, CONF_GREETINGS,
     CONF_IGNORE_TITLE_VOICE, CONF_INCLUDE_TIME, CONF_IS_VOICE, CONF_MESSAGE,
+    CONF_MUTE_ENTITY,
     CONF_OVERRIDE_GREETINGS, CONF_PERSON_ENTITIES, CONF_PRIORITY,
     CONF_PRIORITY_VOLUME, CONF_SERVICE, CONF_SKIP_GREETING, CONF_TARGET,
     CONF_TARGET_DATA, CONF_TARGETS, CONF_TIME_SLOTS, CONF_TITLE, CONF_TYPE,
@@ -502,3 +503,194 @@ class TestNotificationMode:
         notify_calls = [c for c in service_calls if c["domain"] == "notify"]
         assert len(tts_calls) == 0
         assert len(notify_calls) >= 1
+
+
+# ============================================================================
+# Mute entity (per-channel absolute block)
+# ============================================================================
+
+MUTE_ENTITY = "switch.voice_mute"
+
+
+@pytest.fixture
+def mute_channels(hass, setup_integration):
+    """Attach the mute entity to the voice channel and to a speaker channel."""
+    conf = hass.data[DOMAIN][setup_integration.entry_id]["conf"]
+    channels = conf[CONF_CHANNELS]
+    channels["test_voice"][CONF_MUTE_ENTITY] = MUTE_ENTITY
+    channels["test_speaker"] = {
+        CONF_SERVICE: "notify.send_message",
+        CONF_TARGET: "notify.echo_speak",
+        CONF_IS_VOICE: False,
+        CONF_DEFAULT_MEDIA_PLAYER: "",
+        CONF_MUTE_ENTITY: MUTE_ENTITY,
+    }
+    yield channels
+    channels["test_voice"].pop(CONF_MUTE_ENTITY, None)
+    channels.pop("test_speaker", None)
+
+
+def _voice_service_calls(service_calls):
+    return [c for c in service_calls if c["domain"] == "tts"]
+
+
+def _speaker_calls(service_calls):
+    return [
+        c for c in service_calls
+        if c["domain"] == "notify" and c["service"] == "send_message"
+    ]
+
+
+class TestMuteEntity:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_sent_when_mute_off(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        hass.states.async_set(MUTE_ENTITY, "off")
+        await _call_send(message="Hola", targets=["test_voice", "test_speaker"])
+        assert len(_voice_service_calls(service_calls)) == 1
+        assert len(_speaker_calls(service_calls)) == 1
+
+    @pytest.mark.parametrize("state", ["on", "unknown", "unavailable", None])
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_blocked_unless_mute_off(
+        self, hass, _call_send, service_calls, mute_channels, state
+    ):
+        if state is not None:
+            hass.states.async_set(MUTE_ENTITY, state)
+        await _call_send(message="Hola", targets=["test_voice", "test_speaker"])
+        assert _voice_service_calls(service_calls) == []
+        assert _speaker_calls(service_calls) == []
+        assert [c for c in service_calls if c["domain"] == "media_player"] == []
+
+    @freeze_time("2026-06-17 02:00:00")  # inside DND
+    async def test_priority_and_volume_do_not_override_mute(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(
+            message="Urgent",
+            targets=["test_voice", "test_speaker"],
+            priority=True,
+            data={"volume": 0.8},
+        )
+        assert _voice_service_calls(service_calls) == []
+        assert _speaker_calls(service_calls) == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mixed_call_sends_text_and_updates_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        last_msg_entity_id = "text.universal_notifier_last_message_sent"
+        hass._mock_ent_reg.async_get_entity_id = MagicMock(
+            side_effect=lambda domain, platform, uid: (
+                last_msg_entity_id
+                if uid == f"{DOMAIN}_test_entry_id_{ENTITY_LAST_MESSAGE}"
+                else None
+            )
+        )
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(message="Mixt", targets=["test_voice", "test_text"])
+        assert _voice_service_calls(service_calls) == []
+        notify_calls = [c for c in service_calls if c["domain"] == "notify"]
+        assert len(notify_calls) == 1
+        assert "Mixt" in notify_calls[0]["data"]["message"]
+        text_calls = [c for c in service_calls if c["domain"] == "text"]
+        assert len(text_calls) == 1
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_voice_only_blocked_does_not_update_last_message(
+        self, hass, _call_send, service_calls, mute_channels
+    ):
+        last_msg_entity_id = "text.universal_notifier_last_message_sent"
+        hass._mock_ent_reg.async_get_entity_id = MagicMock(
+            side_effect=lambda domain, platform, uid: (
+                last_msg_entity_id
+                if uid == f"{DOMAIN}_test_entry_id_{ENTITY_LAST_MESSAGE}"
+                else None
+            )
+        )
+        hass.states.async_set(MUTE_ENTITY, "on")
+        await _call_send(message="Només veu", targets=["test_voice", "test_speaker"])
+        assert [c for c in service_calls if c["domain"] == "text"] == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_mute_does_not_log_message_text(
+        self, hass, _call_send, mute_channels, caplog
+    ):
+        hass.states.async_set(MUTE_ENTITY, "on")
+        with caplog.at_level("DEBUG", logger="custom_components.universal_notifier"):
+            await _call_send(message="secret-text-xyz", targets=["test_voice"])
+        assert "test_voice" in caplog.text
+        assert "secret-text-xyz" not in caplog.text
+
+    async def test_queued_message_discarded_if_mute_toggled(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        """A mute on→off cycle while queued must invalidate the message."""
+        from datetime import datetime, timedelta, timezone
+
+        queued_at = datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        hass.states.get(MUTE_ENTITY).last_changed = queued_at + timedelta(seconds=1)
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": ["media_player.living_room"],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": queued_at,
+            })
+            await voice_queue.join()
+        assert service_calls == []
+
+    async def test_queued_message_discarded_if_mute_on_at_dequeue(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        from datetime import datetime, timezone
+
+        hass.states.async_set(MUTE_ENTITY, "on")
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": ["media_player.living_room"],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc),
+            })
+            await voice_queue.join()
+        assert service_calls == []
+
+    async def test_queued_message_played_if_mute_unchanged(
+        self, hass, service_calls, mute_channels, setup_integration
+    ):
+        from datetime import datetime, timedelta, timezone
+
+        queued_at = datetime(2026, 6, 17, 10, 0, tzinfo=timezone.utc)
+        hass.states.async_set(MUTE_ENTITY, "off")
+        hass.states.get(MUTE_ENTITY).last_changed = queued_at - timedelta(hours=1)
+        voice_queue = hass.data[DOMAIN][setup_integration.entry_id]["voice_queue"]
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            voice_queue.put_nowait({
+                "domain": "tts",
+                "service": "google_say",
+                "payload": {"message": "x"},
+                "text_content": "x",
+                "physical_players": [],
+                "target_volume": 0.5,
+                "alias": "test_voice",
+                "mute_entity": MUTE_ENTITY,
+                "queued_at": queued_at,
+            })
+            await voice_queue.join()
+        assert len(_voice_service_calls(service_calls)) == 1
