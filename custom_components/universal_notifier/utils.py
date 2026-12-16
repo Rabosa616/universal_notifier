@@ -319,6 +319,26 @@ def apply_mobile_notify_text_formatting(
     )
 
 
+_DOMAIN_TO_CHANNEL_TYPE = {
+    "tts": "tts",
+    "notify": "notify",
+    "telegram_bot": "telegram",
+    "assist_satellite": "announce",
+}
+
+
+def resolve_channel_type(channel_type: str | None, srv_domain: str) -> str:
+    """Restituisce il tipo effettivo del canale.
+
+    Un tipo esplicito e valido (diverso da "auto") vince. Altrimenti si deduce
+    dal dominio del servizio, cosi' i canali esistenti mantengono il
+    comportamento precedente. Domini sconosciuti -> "generic".
+    """
+    if channel_type in ("tts", "notify", "announce", "telegram", "generic"):
+        return channel_type
+    return _DOMAIN_TO_CHANNEL_TYPE.get(srv_domain, "generic")
+
+
 def normalize_parse_mode(parse_mode: str, srv_domain: str) -> str | None:
     """Normalizza parse_mode per il dominio di servizio specifico."""
     if not parse_mode:

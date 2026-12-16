@@ -57,6 +57,7 @@
         "data": {
           "alias":        "Alias (unique name, e.g. notifica_ui)",
           "service":      "Service (domain.service, e.g. notify.persistent_notification)",
+          "channel_type": "Channel type (decides how the target is routed; 'auto' deduces it from the service domain)",
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (TTS)",
           "alt_services": "Alt Services (JSON dict, optional)",
@@ -157,6 +158,7 @@
         "data": {
           "alias":        "Alias (unique name, e.g. google_home)",
           "service":      "Service (domain.service, e.g. notify.persistent_notification)",
+          "channel_type": "Channel type (decides how the target is routed; 'auto' deduces it from the service domain)",
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (applies TTS, DND and volume logic)",
           "alt_services": "Alt Services (JSON dict, optional — for Telegram photo/video etc.)",
@@ -176,6 +178,7 @@
         "data": {
           "alias":        "Alias (unique name)",
           "service":      "Service (domain.service, e.g. notify.persistent_notification)",
+          "channel_type": "Channel type (decides how the target is routed; 'auto' deduces it from the service domain)",
           "target":       "Target entity_id or chat_id (optional, comma-separated for multiple)",
           "is_voice":     "Voice Channel (applies TTS, DND and volume logic)",
           "alt_services": "Alt Services (JSON dict, optional)",

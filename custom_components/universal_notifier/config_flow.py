@@ -20,7 +20,14 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 
-from .const import DOMAIN, CONF_MUTE_ENTITY, CONF_PERSON_ENTITIES
+from .const import (
+    CHANNEL_TYPE_AUTO,
+    CHANNEL_TYPES,
+    CONF_CHANNEL_TYPE,
+    CONF_MUTE_ENTITY,
+    CONF_PERSON_ENTITIES,
+    DOMAIN,
+)
 
 # ---------------------------------------------------------------------------
 # Slot keys (ordine fisso)
@@ -80,6 +87,20 @@ _MEDIA_PLAYER  = EntitySelector(EntitySelectorConfig(domain="media_player", mult
 _MUTE_ENTITY   = EntitySelector(
     EntitySelectorConfig(domain=["switch", "input_boolean", "binary_sensor"])
 )
+_CHANNEL_TYPE_LABELS = {
+    "auto": "Auto (deduce from the service domain)",
+    "tts": "TTS (tts.speak → entity_id + media player)",
+    "notify": "Notify (notify.* → target)",
+    "announce": "Announce (assist_satellite.announce → entity_id)",
+    "telegram": "Telegram (one call per chat_id)",
+    "generic": "Generic (target)",
+}
+_CHANNEL_TYPE = SelectSelector(
+    SelectSelectorConfig(
+        options=[{"value": t, "label": _CHANNEL_TYPE_LABELS[t]} for t in CHANNEL_TYPES],
+        mode=SelectSelectorMode.DROPDOWN,
+    )
+)
 _WEEKDAY_MULTI = SelectSelector(
     SelectSelectorConfig(
         options=[
@@ -108,6 +129,12 @@ def _mute_entity_from_input(user_input: dict) -> str:
     if isinstance(value, list):
         value = value[0] if value else ""
     return str(value).strip()
+
+
+def _channel_type_from_input(user_input: dict) -> str:
+    """Return the selected channel type ('auto' when missing or unknown)."""
+    value = user_input.get(CONF_CHANNEL_TYPE) or CHANNEL_TYPE_AUTO
+    return value if value in CHANNEL_TYPES else CHANNEL_TYPE_AUTO
 
 
 def _greetings_to_text(greetings: dict) -> dict[str, str]:
@@ -317,6 +344,7 @@ class UniversalNotifierConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._data["channels"] = {
                         alias: {
                             "service":      service,
+                            CONF_CHANNEL_TYPE: _channel_type_from_input(user_input),
                             "target":       (user_input.get("target") or "").strip(),
                             "is_voice":     user_input.get("is_voice", False),
                             "alt_services": alt_services,
@@ -331,6 +359,7 @@ class UniversalNotifierConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = vol.Schema({
             vol.Required("alias"):                       _TEXT,
             vol.Required("service"):                     _TEXT,
+            vol.Optional(CONF_CHANNEL_TYPE, default=CHANNEL_TYPE_AUTO): _CHANNEL_TYPE,
             vol.Optional("target",       default=""):    _TEXT,
             vol.Optional("is_voice",     default=False): _BOOL,
             vol.Optional("alt_services", default="{}"):  _MULTILINE,
@@ -518,6 +547,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
                     ))
                     channels[alias] = {
                         "service":      service,
+                        CONF_CHANNEL_TYPE: _channel_type_from_input(user_input),
                         "target":       (user_input.get("target") or "").strip(),
                         "is_voice":     user_input.get("is_voice", False),
                         "alt_services": alt_services,
@@ -530,6 +560,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Required("alias"):                       _TEXT,
             vol.Required("service"):                     _TEXT,
+            vol.Optional(CONF_CHANNEL_TYPE, default=CHANNEL_TYPE_AUTO): _CHANNEL_TYPE,
             vol.Optional("target",       default=""):    _TEXT,
             vol.Optional("is_voice",     default=False): _BOOL,
             vol.Optional("alt_services", default="{}"):  _MULTILINE,
@@ -596,6 +627,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
                         channels.pop(old_alias, None)
                     channels[alias] = {
                         "service":      service,
+                        CONF_CHANNEL_TYPE: _channel_type_from_input(user_input),
                         "target":       (user_input.get("target") or "").strip(),
                         "is_voice":     user_input.get("is_voice", False),
                         "alt_services": alt_services,
@@ -613,6 +645,7 @@ class UniversalNotifierOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Optional("alias",        default=old_alias):                                        _TEXT,
             vol.Optional("service",      default=ch.get("service", "")):                            _TEXT,
+            vol.Optional(CONF_CHANNEL_TYPE, default=ch.get(CONF_CHANNEL_TYPE, CHANNEL_TYPE_AUTO)): _CHANNEL_TYPE,
             vol.Optional("target",       default=ch.get("target", "")):                             _TEXT,
             vol.Optional("is_voice",     default=ch.get("is_voice", False)):                        _BOOL,
             vol.Optional("alt_services", default=json.dumps(ch.get("alt_services", {}), indent=2)): _MULTILINE,

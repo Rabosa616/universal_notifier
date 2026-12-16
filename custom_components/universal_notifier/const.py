@@ -37,7 +37,25 @@ CONF_IS_VOICE = "is_voice"
 CONF_ALT_SERVICES = "alt_services"
 CONF_DEFAULT_MEDIA_PLAYER = "default_media_player"
 CONF_MUTE_ENTITY = "mute_entity"
-CONF_TYPE = "type"
+CONF_TYPE = "type"  # per-messaggio (alt_services, media Telegram), NON del canale
+CONF_CHANNEL_TYPE = "channel_type"  # tipo del canale: decide il routing del target
+
+# --- Tipi di canale ---
+# "auto" deduce il tipo dal dominio del servizio (retrocompatibile).
+CHANNEL_TYPE_AUTO = "auto"
+CHANNEL_TYPE_TTS = "tts"
+CHANNEL_TYPE_NOTIFY = "notify"
+CHANNEL_TYPE_ANNOUNCE = "announce"
+CHANNEL_TYPE_TELEGRAM = "telegram"
+CHANNEL_TYPE_GENERIC = "generic"
+CHANNEL_TYPES = [
+    CHANNEL_TYPE_AUTO,
+    CHANNEL_TYPE_TTS,
+    CHANNEL_TYPE_NOTIFY,
+    CHANNEL_TYPE_ANNOUNCE,
+    CHANNEL_TYPE_TELEGRAM,
+    CHANNEL_TYPE_GENERIC,
+]
 
 # --- Piattaforme HA ---
 PLATFORMS = ["sensor", "binary_sensor", "select", "number", "text", "switch"]

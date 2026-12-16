@@ -57,6 +57,7 @@
         "data": {
           "alias":        "Àlies (nom únic, p. ex. notifica_ui)",
           "service":      "Servei (domini.servei, p. ex. notify.persistent_notification)",
+          "channel_type": "Tipus de canal (decideix com s'envia el destí; 'auto' el dedueix del domini del servei)",
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (TTS)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional)",
@@ -157,6 +158,7 @@
         "data": {
           "alias":        "Àlies (nom únic, p. ex. google_home)",
           "service":      "Servei (domini.servei, p. ex. notify.persistent_notification)",
+          "channel_type": "Tipus de canal (decideix com s'envia el destí; 'auto' el dedueix del domini del servei)",
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (aplica lògica TTS, No Molestar i volum)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional — per a foto/vídeo de Telegram, etc.)",
@@ -176,6 +178,7 @@
         "data": {
           "alias":        "Àlies (nom únic)",
           "service":      "Servei (domini.servei, p. ex. notify.persistent_notification)",
+          "channel_type": "Tipus de canal (decideix com s'envia el destí; 'auto' el dedueix del domini del servei)",
           "target":       "Entity_id o chat_id de destí (opcional, separats per coma per a múltiples)",
           "is_voice":     "Canal de veu (aplica lògica TTS, No Molestar i volum)",
           "alt_services": "Serveis alternatius (diccionari JSON opcional)",

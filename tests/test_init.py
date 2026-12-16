@@ -8,7 +8,8 @@ import pytest
 from freezegun import freeze_time
 
 from custom_components.universal_notifier.const import (
-    CONF_BOLD_PREFIX, CONF_CHANNELS, CONF_CHAT_ID, CONF_DATA,
+    CONF_BOLD_PREFIX, CONF_CHANNEL_TYPE, CONF_CHANNELS, CONF_CHAT_ID,
+    CONF_DATA,
     CONF_DEFAULT_MEDIA_PLAYER, CONF_DND, CONF_GREETINGS,
     CONF_IGNORE_TITLE_VOICE, CONF_INCLUDE_TIME, CONF_IS_VOICE, CONF_MESSAGE,
     CONF_MUTE_ENTITY,
@@ -925,3 +926,107 @@ class TestMuteLogPrivacy:
         with caplog.at_level("DEBUG", logger="custom_components.universal_notifier"):
             await _call_send(message="visible-text", targets=["test_text"])
         assert "visible-text" in caplog.text
+
+
+# ============================================================================
+# Channel type (routing of the target by channel_type)
+# ============================================================================
+
+SATELLITE = "assist_satellite.clock_assist_satellite"
+
+
+@pytest.fixture
+def typed_channels(hass, setup_integration):
+    """Channels exercising auto-detected and explicit channel types."""
+    conf = hass.data[DOMAIN][setup_integration.entry_id]["conf"]
+    channels = conf[CONF_CHANNELS]
+    channels["clock"] = {
+        CONF_SERVICE: "assist_satellite.announce",
+        CONF_TARGET: SATELLITE,
+        CONF_IS_VOICE: True,
+        CONF_DEFAULT_MEDIA_PLAYER: "",
+    }
+    channels["clock_explicit"] = {
+        CONF_SERVICE: "script.clock_announce",
+        CONF_CHANNEL_TYPE: "announce",
+        CONF_TARGET: SATELLITE,
+        CONF_IS_VOICE: True,
+        CONF_DEFAULT_MEDIA_PLAYER: "",
+    }
+    channels["tts_as_generic"] = {
+        CONF_SERVICE: "tts.google_say",
+        CONF_CHANNEL_TYPE: "generic",
+        CONF_TARGET: "media_player.living_room",
+        CONF_IS_VOICE: True,
+        CONF_DEFAULT_MEDIA_PLAYER: "",
+    }
+    yield channels
+    for alias in ("clock", "clock_explicit", "tts_as_generic"):
+        channels.pop(alias, None)
+
+
+def _calls_for(service_calls, domain):
+    return [c for c in service_calls if c["domain"] == domain]
+
+
+class TestChannelType:
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_announce_auto_uses_entity_id(
+        self, hass, _call_send, service_calls, typed_channels
+    ):
+        """assist_satellite.announce is deduced as 'announce': entity_id, not target."""
+        await _call_send(message="Hola", targets=["clock"])
+        calls = _calls_for(service_calls, "assist_satellite")
+        assert len(calls) == 1
+        assert calls[0]["service"] == "announce"
+        assert calls[0]["data"]["entity_id"] == [SATELLITE]
+        assert "target" not in calls[0]["data"]
+        assert "Hola" in calls[0]["data"]["message"]
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_announce_does_not_touch_media_player_volume(
+        self, hass, _call_send, service_calls, typed_channels
+    ):
+        """Phase 1: announce is queued as voice but has no physical players."""
+        await _call_send(message="Hola", targets=["clock"])
+        assert _calls_for(service_calls, "media_player") == []
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_explicit_announce_on_custom_service(
+        self, hass, _call_send, service_calls, typed_channels
+    ):
+        """An explicit channel_type overrides the domain-based deduction."""
+        await _call_send(message="Hola", targets=["clock_explicit"])
+        calls = _calls_for(service_calls, "script")
+        assert len(calls) == 1
+        assert calls[0]["data"]["entity_id"] == [SATELLITE]
+        assert "target" not in calls[0]["data"]
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_explicit_generic_overrides_tts_domain(
+        self, hass, _call_send, service_calls, typed_channels
+    ):
+        """Explicit 'generic' on a tts service routes the target as 'target'."""
+        await _call_send(message="Hola", targets=["tts_as_generic"])
+        calls = _calls_for(service_calls, "tts")
+        assert len(calls) == 1
+        assert calls[0]["data"]["target"] == ["media_player.living_room"]
+        assert "entity_id" not in calls[0]["data"]
+
+    @freeze_time("2026-06-17 10:00:00")
+    async def test_legacy_channels_unchanged(
+        self, hass, _call_send, service_calls, typed_channels
+    ):
+        """Channels without channel_type keep their previous payload shape."""
+        await _call_send(
+            message="Hola", targets=["test_voice", "test_text", "test_telegram"]
+        )
+        tts = _calls_for(service_calls, "tts")
+        assert len(tts) == 1
+        assert tts[0]["data"]["entity_id"] == ["media_player.living_room"]
+        assert "target" not in tts[0]["data"]
+        notify = _calls_for(service_calls, "notify")
+        assert len(notify) == 1
+        telegram = _calls_for(service_calls, "telegram_bot")
+        assert len(telegram) == 1
+        assert telegram[0]["data"][CONF_CHAT_ID] == 123456789
