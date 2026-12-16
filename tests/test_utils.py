@@ -550,3 +550,31 @@ class TestApplyMobileNotifyTextFormatting:
             parse_mode="html",
         )
         assert "Assistant" in msg
+
+
+class TestResolveChannelType:
+    @pytest.mark.parametrize(
+        "domain,expected",
+        [
+            ("tts", "tts"),
+            ("notify", "notify"),
+            ("telegram_bot", "telegram"),
+            ("assist_satellite", "announce"),
+            ("script", "generic"),
+            ("media_player", "generic"),
+        ],
+    )
+    def test_auto_deduces_from_domain(self, domain, expected):
+        from custom_components.universal_notifier.utils import resolve_channel_type
+
+        for value in (None, "", "auto", "bogus"):
+            assert resolve_channel_type(value, domain) == expected
+
+    @pytest.mark.parametrize(
+        "channel_type", ["tts", "notify", "announce", "telegram", "generic"]
+    )
+    def test_explicit_type_wins_over_domain(self, channel_type):
+        from custom_components.universal_notifier.utils import resolve_channel_type
+
+        assert resolve_channel_type(channel_type, "script") == channel_type
+        assert resolve_channel_type(channel_type, "tts") == channel_type

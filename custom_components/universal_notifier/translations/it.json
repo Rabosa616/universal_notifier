@@ -57,6 +57,7 @@
         "data": {
           "alias":        "Alias (nome univoco, es. notifica_ui)",
           "service":      "Servizio (dominio.servizio, es. notify.persistent_notification)",
+          "channel_type": "Tipo di canale (decide come viene instradato il target; 'auto' lo deduce dal dominio del servizio)",
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (TTS)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale)",
@@ -157,6 +158,7 @@
         "data": {
           "alias":        "Alias (nome univoco, es. google_home)",
           "service":      "Servizio (dominio.servizio, es. notify.persistent_notification)",
+          "channel_type": "Tipo di canale (decide come viene instradato il target; 'auto' lo deduce dal dominio del servizio)",
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (applica logica TTS, Non Disturbare e volume)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale — per foto/video Telegram ecc.)",
@@ -176,6 +178,7 @@
         "data": {
           "alias":        "Alias (nome univoco)",
           "service":      "Servizio (dominio.servizio, es. notify.persistent_notification)",
+          "channel_type": "Tipo di canale (decide come viene instradato il target; 'auto' lo deduce dal dominio del servizio)",
           "target":       "Entity_id o chat_id target (opzionale, separati da virgola per più entità)",
           "is_voice":     "Canale vocale (applica logica TTS, Non Disturbare e volume)",
           "alt_services": "Servizi alternativi (dizionario JSON opzionale)",

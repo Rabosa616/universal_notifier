@@ -11,7 +11,7 @@ from custom_components.universal_notifier.config_flow import (
     DEFAULT_DND, DEFAULT_GREETINGS, DEFAULT_IGNORE_TITLE_VOICE,
     DEFAULT_INCLUDE_TIME, DEFAULT_PRIORITY_VOLUME, DEFAULT_TIME_SLOTS,
     DEFAULT_WEEKEND_DAYS, SLOT_KEYS, _fields_to_slots, _greetings_to_text,
-    _slots_to_fields, _text_to_greetings)
+    _channel_type_from_input, _slots_to_fields, _text_to_greetings)
 from custom_components.universal_notifier.const import DOMAIN
 from tests.conftest import DEFAULT_DATA
 
@@ -187,3 +187,18 @@ class TestOptionsFlow:
         """DEFAULT_DATA from conftest uses the same constants as config flow."""
         # DEFAULT_ASSISTANT_NAME is "" (config flow default), but test data uses "Assistant"
         assert DEFAULT_ASSISTANT_NAME == ""
+
+
+class TestChannelTypeInput:
+    def test_defaults_to_auto(self):
+        assert _channel_type_from_input({}) == "auto"
+        assert _channel_type_from_input({"channel_type": ""}) == "auto"
+
+    def test_unknown_value_falls_back_to_auto(self):
+        assert _channel_type_from_input({"channel_type": "bogus"}) == "auto"
+
+    @pytest.mark.parametrize(
+        "value", ["auto", "tts", "notify", "announce", "telegram", "generic"]
+    )
+    def test_valid_values_kept(self, value):
+        assert _channel_type_from_input({"channel_type": value}) == value

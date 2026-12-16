@@ -22,6 +22,7 @@ from .const import (  # Config keys; Service keys (Inputs); Inner Channel keys; 
     CONF_BOLD_PREFIX,
     CONF_CHANNELS,
     CONF_CHAT_ID,
+    CONF_CHANNEL_TYPE,
     CONF_DATA,
     CONF_DATE_FORMAT,
     CONF_DEFAULT_MEDIA_PLAYER,
@@ -573,9 +574,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 target_service_conf = alt_services_conf[service_type]
                 full_service_name = target_service_conf[CONF_SERVICE]
                 is_voice_channel = False
+                # Servizio alternativo: il tipo del canale non si applica,
+                # si deduce dal dominio del servizio alternativo.
+                configured_channel_type = None
             else:
                 full_service_name = channel_conf[CONF_SERVICE]
                 is_voice_channel = channel_conf.get(CONF_IS_VOICE, False)
+                configured_channel_type = channel_conf.get(CONF_CHANNEL_TYPE)
             _LOGGER.debug(
                 f"UniNotifier: Sezione B, Full Service Name {full_service_name}"
             )
@@ -587,6 +592,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     f"UniNotifier: Sezione B, Servizio non valido {full_service_name}"
                 )
                 continue
+            channel_type = resolve_channel_type(configured_channel_type, srv_domain)
+            _LOGGER.debug(f"UniNotifier: Sezione B, Channel type {channel_type}")
             # ADDED: Check if the service is notify.send_message for special handling
             is_notify_send_message = (
                 srv_domain == "notify" and srv_name == "send_message"
@@ -796,9 +803,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     str(x).strip() for x in conf_target_value if str(x).strip()
                 ]
             if conf_target_value:
-                if srv_domain == "tts":
+                if channel_type in ("tts", "announce"):
                     service_payload[ATTR_ENTITY_ID] = conf_target_value
-                elif srv_domain != "telegram_bot":
+                elif channel_type != "telegram":
                     # Telegram gestito da Sezione J (iterazione per chat_id)
                     service_payload[CONF_TARGET] = conf_target_value
             _LOGGER.debug(
@@ -842,7 +849,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ####################################################################
             physical_players = []
             # J. DISPATCH LOGIC: CODA PER VOCE vs IMMEDIATO
-            if srv_domain == "telegram_bot":
+            if channel_type == "telegram":
                 if conf_target_value:
                     for chat_id in conf_target_value:
                         p = service_payload.copy()
@@ -865,7 +872,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         )
             elif is_voice_channel:
                 default_mp = channel_conf.get(CONF_DEFAULT_MEDIA_PLAYER, "")
-                if srv_domain == "tts":
+                if channel_type == "tts":
                     # Per TTS: dynamic_entities contiene il target TTS (tts.xxx),
                     # media_player_entity_id indica dove riprodurre l'audio
                     tts_media_players = specific_data.pop(
@@ -885,7 +892,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             tts_media_players = [tts_media_players]
                         service_payload["media_player_entity_id"] = tts_media_players
                         physical_players.extend(tts_media_players)
-                elif srv_domain == "notify":
+                elif channel_type == "notify":
                     if dynamic_entities:
                         notify_targets = dynamic_entities
                     elif default_mp:

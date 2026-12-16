@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Per-channel `channel_type`**: Every channel has a new dropdown (Settings → Integrations → Universal Notifier → Configure → Channels) that decides how the channel's target is routed in the service call: `tts` (`entity_id` + media player, volume handling), `notify` (`target`, media player volume handling), `announce` (`entity_id`), `telegram` (one call per `chat_id`) and `generic` (`target`). The default `auto` deduces the type from the service domain (`tts`→tts, `notify`→notify, `telegram_bot`→telegram, `assist_satellite`→announce, anything else→generic), so existing channels keep their exact payload and need no migration. An explicit type overrides the deduction. It does not apply to `alt_services`, whose type is deduced from their own service. It is unrelated to the per-message `type` key used by `alt_services`.
+
+### Fixed
+- **`assist_satellite.announce` channels no longer fail**: the target used to be sent as `target`, which `assist_satellite.announce` rejects (`not a valid option at 'target'`). It is now sent as `entity_id`. `announce` is queued as a voice channel (DND, FIFO queue) but does not yet snapshot/restore or set the satellite volume.
+
 ## [0.9.1] - 2026-12-11
 
 ### Added
